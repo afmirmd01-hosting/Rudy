@@ -1,0 +1,305 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.Profile
+import com.example.data.ReferralMember
+import com.example.data.SupabaseConfig
+import com.example.data.formatIsoDate
+import com.example.data.formatPkrCompact
+import com.example.data.makeRefCode
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.NoticeBanner
+import com.example.ui.components.RubyCard
+import com.example.ui.components.RubyGradientButton
+import com.example.ui.components.RubySecondaryButton
+import com.example.ui.components.SectionHeader
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.HairlineGold
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.RubyPink
+import com.example.ui.theme.SurfaceCardElevated
+import com.example.ui.theme.SurfaceField
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun ReferralsScreen(
+    userId: String,
+    profile: Profile?,
+    referrals: List<ReferralMember>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onRefresh: () -> Unit,
+    onShowToast: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    val refCode = profile?.effectiveRefCode ?: makeRefCode(userId)
+    val inviteUrl = "${SupabaseConfig.INVITE_BASE_URL}$refCode"
+    val earnings = profile?.effectiveReferralEarnings ?: 0.0
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            SectionHeader(
+                title = "My Referrals",
+                trailing = {
+                    IconButton(onClick = onRefresh) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh referrals",
+                            tint = TextSecondary
+                        )
+                    }
+                }
+            )
+        }
+
+        // Referral Code Card
+        item {
+            RubyCard(
+                borderColor = HairlineGold.copy(alpha = 0.7f),
+                backgroundColor = SurfaceCardElevated
+            ) {
+                Text(
+                    text = "YOUR REFERRAL CODE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ChampagneGold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = refCode,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    ),
+                    color = TextPrimary,
+                    modifier = Modifier.testTag("referral_code_text")
+                )
+                Spacer(Modifier.height(12.dp))
+                NoticeBanner(
+                    text = "Referral Reward: 10% — Earn a 10% bonus whenever someone you invite makes an approved VIP purchase (VIP 1 through VIP 10). Registration alone does not earn a bonus.",
+                    icon = Icons.Rounded.CardGiftcard,
+                    accentColor = ChampagneGold
+                )
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceField)
+                        .border(1.dp, HairlineBorder, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "Invitation Link",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = inviteUrl,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 12.sp
+                        ),
+                        color = TextPrimary
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RubySecondaryButton(
+                        text = "Copy Code",
+                        icon = Icons.Rounded.ContentCopy,
+                        onClick = {
+                            clipboard.setText(AnnotatedString(refCode))
+                            onShowToast("Referral code copied: $refCode")
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("copy_ref_code_button")
+                    )
+                    RubyGradientButton(
+                        text = "Share Invite",
+                        icon = Icons.Rounded.Share,
+                        onClick = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "Join Ruby Rest 2 using my referral code $refCode: $inviteUrl"
+                                )
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Invitation"))
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("share_invite_button")
+                    )
+                }
+            }
+        }
+
+        // Totals Row
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                RubyCard(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Total Invites",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = referrals.size.toString(),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = RubyPink
+                    )
+                }
+                RubyCard(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Referral Earnings",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = formatPkrCompact(earnings),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = EmeraldSuccess
+                    )
+                }
+            }
+        }
+
+        item {
+            SectionHeader(title = "Referral List")
+        }
+
+        if (isLoading) {
+            item {
+                RubyCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = RubyPink,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text("Loading referrals…", color = TextSecondary)
+                    }
+                }
+            }
+        } else if (!errorMessage.isNullOrBlank()) {
+            item {
+                NoticeBanner(text = errorMessage, isError = true)
+            }
+        } else if (referrals.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    title = "No referrals yet",
+                    subtitle = "Share your code to start earning 10% bonuses on approved VIP purchases.",
+                    icon = Icons.Rounded.Group
+                )
+            }
+        } else {
+            item {
+                RubyCard {
+                    referrals.forEachIndexed { index, member ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = null,
+                                    tint = RubyPink,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = member.fullName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary
+                                )
+                            }
+                            Text(
+                                text = formatIsoDate(member.createdAt, dateOnly = true),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+                        if (index < referrals.lastIndex) {
+                            HorizontalDivider(color = HairlineBorder)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

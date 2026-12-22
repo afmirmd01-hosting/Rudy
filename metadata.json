@@ -1,0 +1,6 @@
+{
+  "name": "Ruby Rest 2",
+  "description": "VIP membership dashboard with online deposit proof uploads, withdrawals, daily profit claims, referral tracking, transaction history, and admin verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
