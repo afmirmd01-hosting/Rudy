@@ -74,6 +74,7 @@ data class RubyUiState(
     val isClaimingDaily: Boolean = false,
     val dailyClaimMessage: String? = null,
     val dailyClaimIsError: Boolean = false,
+    val lastDailyClaimAtMs: Long = 0L,
     val prefilledDepositAmount: String? = null,
     val isSubmittingDeposit: Boolean = false,
     val depositError: String? = null,
@@ -102,10 +103,17 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val restored = client.restoreSession()
             if (restored != null) {
-                _uiState.update { it.copy(isInitializing = false, session = restored) }
+                val lastClaimMs = sessionStore.loadLastDailyClaimMs(restored.userId)
+                _uiState.update {
+                    it.copy(
+                        isInitializing = false,
+                        session = restored,
+                        lastDailyClaimAtMs = lastClaimMs
+                    )
+                }
                 refreshDashboard()
             } else {
-                _uiState.update { it.copy(isInitializing = false, session = null) }
+                _uiState.update { it.copy(isInitializing = false, session = null, lastDailyClaimAtMs = 0L) }
             }
         }
     }
@@ -181,12 +189,14 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(isAuthBusy = true, authError = null) }
             when (val res = client.signIn(cleanEmail, password)) {
                 is AppResult.Success -> {
+                    val lastClaimMs = sessionStore.loadLastDailyClaimMs(res.data.userId)
                     _uiState.update {
                         it.copy(
                             isAuthBusy = false,
                             session = res.data,
                             currentDestination = AppDestination.HOME,
-                            authError = null
+                            authError = null,
+                            lastDailyClaimAtMs = lastClaimMs
                         )
                     }
                     emitToast("Welcome back!")
@@ -214,12 +224,14 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
             when (val res = client.signUp(cleanEmail, password, fullName, refCode.ifBlank { null })) {
                 is AppResult.Success -> {
                     if (res.data.session != null) {
+                        val lastClaimMs = sessionStore.loadLastDailyClaimMs(res.data.session.userId)
                         _uiState.update {
                             it.copy(
                                 isAuthBusy = false,
                                 session = res.data.session,
                                 currentDestination = AppDestination.HOME,
-                                authError = null
+                                authError = null,
+                                lastDailyClaimAtMs = lastClaimMs
                             )
                         }
                         emitToast("Account created successfully!")
@@ -375,7 +387,12 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
             when (val res = client.claimDailyProfit()) {
                 is AppResult.Success -> {
                     val outcome = res.data
+                    var updatedClaimMs = _uiState.value.lastDailyClaimAtMs
                     if (outcome.amount > 0.0) {
+                        val now = System.currentTimeMillis()
+                        val uid = _uiState.value.session?.userId.orEmpty()
+                        sessionStore.saveLastDailyClaimMs(uid, now)
+                        updatedClaimMs = now
                         refreshProfileInternal()
                         refreshHistoryInternal()
                     }
@@ -383,11 +400,12 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
                         it.copy(
                             isClaimingDaily = false,
                             dailyClaimMessage = outcome.message,
-                            dailyClaimIsError = false
+                            dailyClaimIsError = false,
+                            lastDailyClaimAtMs = updatedClaimMs
                         )
                     }
                     emitToast(
-                        if (outcome.amount > 0.0) "Daily claim successful!"
+                        if (outcome.amount > 0.0) "Daily claim successful! Next claim in 24 hours."
                         else "No daily claim available yet."
                     )
                 }

@@ -58,7 +58,30 @@ class SessionStore(private val context: Context) {
         )
     }
 
+    suspend fun saveLastDailyClaimMs(userId: String, timestampMs: Long) {
+        if (userId.isBlank()) return
+        val key = longPreferencesKey("last_daily_claim_$userId")
+        context.sessionDataStore.edit { prefs ->
+            prefs[key] = timestampMs
+        }
+    }
+
+    suspend fun loadLastDailyClaimMs(userId: String): Long {
+        if (userId.isBlank()) return 0L
+        val key = longPreferencesKey("last_daily_claim_$userId")
+        val prefs = context.sessionDataStore.data.firstOrNull() ?: return 0L
+        return prefs[key] ?: 0L
+    }
+
     suspend fun clear() {
-        context.sessionDataStore.edit { it.clear() }
+        context.sessionDataStore.edit { prefs ->
+            prefs.remove(Keys.ACCESS_TOKEN)
+            prefs.remove(Keys.REFRESH_TOKEN)
+            prefs.remove(Keys.USER_ID)
+            prefs.remove(Keys.EMAIL)
+            prefs.remove(Keys.EXPIRES_AT)
+            prefs.remove(Keys.META_FULL_NAME)
+            prefs.remove(Keys.META_REF_CODE)
+        }
     }
 }

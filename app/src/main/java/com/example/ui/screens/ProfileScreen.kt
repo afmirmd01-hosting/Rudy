@@ -60,11 +60,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Profile
+import com.example.data.computeReferralRank
+import com.example.data.makeRefCode
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.RubyCard
 import com.example.ui.components.RubyGradientButton
 import com.example.ui.components.RubySecondaryButton
 import com.example.ui.components.RubyTextField
+import com.example.ui.components.VipMembershipCard
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.DangerBg
 import com.example.ui.theme.DangerCoral
@@ -93,6 +96,9 @@ fun ProfileScreen(
     email: String,
     userId: String,
     profile: Profile?,
+    activeVipCount: Int = 0,
+    activeDailyYield: Double = 0.0,
+    referralCount: Int = 0,
     isAdminAllowed: Boolean,
     isSaving: Boolean,
     onSaveProfile: (fullName: String, phone: String, accountName: String, accountNumber: String) -> Unit,
@@ -147,78 +153,55 @@ fun ProfileScreen(
             )
         }
 
-        // Identity header card
-        RubyCard(backgroundColor = SurfaceCardElevated) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(RubyPink, RubyCoral))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = (profile?.fullName?.firstOrNull()
-                            ?: email.firstOrNull()
-                            ?: 'M').uppercaseChar().toString(),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color.White
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = profile?.fullName?.ifBlank { "Member" } ?: "Member",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = email,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                }
-            }
+        // Digital VIP Membership Card
+        val rank = remember(referralCount) { computeReferralRank(referralCount) }
+        val refCode = profile?.effectiveRefCode ?: makeRefCode(userId)
+        VipMembershipCard(
+            memberName = profile?.fullName?.ifBlank { "Member" } ?: "Member",
+            email = email,
+            vipLevelLabel = profile?.displayVipLevel ?: "VIP 0",
+            rank = rank,
+            activeVipCount = activeVipCount,
+            dailyRate = activeDailyYield,
+            refCode = refCode
+        )
 
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SurfaceField)
-                    .border(1.dp, HairlineBorder, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Member Account ID",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted
-                    )
-                    Text(
-                        text = userId.take(18) + if (userId.length > 18) "…" else "",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 12.sp
-                        ),
-                        color = TextPrimary
-                    )
-                }
-                IconButton(onClick = {
-                    clipboard.setText(AnnotatedString(userId))
-                    onShowToast("Account ID copied.")
-                }) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Copy member account ID",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+        // Member Account ID copy row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(SurfaceField)
+                .border(1.dp, HairlineBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Member Account ID",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+                Text(
+                    text = userId.take(22) + if (userId.length > 22) "…" else "",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 12.sp
+                    ),
+                    color = TextPrimary
+                )
+            }
+            IconButton(onClick = {
+                clipboard.setText(AnnotatedString(userId))
+                onShowToast("Account ID copied.")
+            }) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = "Copy member account ID",
+                    tint = ChampagneGold,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 
@@ -356,7 +339,7 @@ fun ProfileScreen(
             }
         }
 
-        // Admin panel entry — strictly visible only for afmir@gmail.com
+        // Admin panel entry — strictly visible only for afmir01@gmail.com
         if (isAdminAllowed) {
             RubyCard(borderColor = HairlineGold.copy(alpha = 0.7f)) {
                 Row(
@@ -376,7 +359,7 @@ fun ProfileScreen(
                             color = TextPrimary
                         )
                         Text(
-                            text = "Authorized admin can review pending deposits, withdrawals, and VIP requests.",
+                            text = "Review pending deposits, withdrawals, and VIP requests.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )

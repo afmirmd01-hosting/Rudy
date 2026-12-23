@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Receipt
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
@@ -47,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,7 +87,6 @@ import com.example.ui.theme.SurfaceField
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import kotlinx.coroutines.delay
 
 @Composable
 fun DepositScreen(
@@ -112,22 +109,11 @@ fun DepositScreen(
     var proofLabel by remember { mutableStateOf("") }
     var proofError by remember { mutableStateOf<String?>(null) }
     var inCheckoutStep by remember { mutableStateOf(false) }
-    var remainingSeconds by remember { mutableIntStateOf(15 * 60) }
 
     LaunchedEffect(prefilledAmount) {
         if (!prefilledAmount.isNullOrBlank()) {
             amountText = prefilledAmount
             onConsumePrefilledAmount()
-        }
-    }
-
-    LaunchedEffect(inCheckoutStep) {
-        if (inCheckoutStep) {
-            remainingSeconds = 15 * 60
-            while (remainingSeconds > 0 && inCheckoutStep) {
-                delay(1000L)
-                remainingSeconds--
-            }
         }
     }
 
@@ -169,9 +155,6 @@ fun DepositScreen(
     }
 
     val parsedAmount = amountText.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-    val minutes = remainingSeconds / 60
-    val seconds = remainingSeconds % 60
-    val timerLabel = String.format("%02d:%02d", minutes, seconds)
 
     AnimatedContent(
         targetState = inCheckoutStep,
@@ -381,27 +364,6 @@ fun DepositScreen(
                             text = "$selectedMethod Checkout",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(SurfaceCardElevated)
-                            .border(1.dp, HairlineGold, RoundedCornerShape(99.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Timer,
-                            contentDescription = null,
-                            tint = ChampagneGold,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = timerLabel,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
-                            color = ChampagneGold
                         )
                     }
                 }

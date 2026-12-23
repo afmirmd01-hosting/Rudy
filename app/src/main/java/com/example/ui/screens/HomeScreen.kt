@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -42,27 +43,35 @@ import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +93,8 @@ import com.example.ui.components.RubyGoldButton
 import com.example.ui.components.RubyGradientButton
 import com.example.ui.components.RubySecondaryButton
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.VipLoungeStrip
+import com.example.ui.components.vipTierStyle
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.HairlineBorder
@@ -113,11 +124,37 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var pendingVipPlan by remember { mutableStateOf<VipPlan?>(null) }
     var hideBalance by remember { mutableStateOf(false) }
     var showCalculator by remember { mutableStateOf(false) }
     var showRewardsDialog by remember { mutableStateOf(false) }
     var showBonusAnnouncement by remember { mutableStateOf(true) }
+    var selectedVipFilter by remember { mutableStateOf("all") }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val cooldownMs = 24L * 60L * 60L * 1000L
+    val nextClaimAtMs = if (state.lastDailyClaimAtMs > 0L) state.lastDailyClaimAtMs + cooldownMs else 0L
+    val remainingClaimMs = (nextClaimAtMs - nowMs).coerceAtLeast(0L)
+    val isClaimReady = remainingClaimMs == 0L
+
+    LaunchedEffect(nextClaimAtMs) {
+        nowMs = System.currentTimeMillis()
+        while (nextClaimAtMs > System.currentTimeMillis()) {
+            delay(1000L)
+            nowMs = System.currentTimeMillis()
+        }
+        nowMs = System.currentTimeMillis()
+    }
+
+    val totalSecLeft = remainingClaimMs / 1000L
+    val claimHours = totalSecLeft / 3600L
+    val claimMinutes = (totalSecLeft % 3600L) / 60L
+    val claimSeconds = totalSecLeft % 60L
+    val claimCountdownLabel = String.format(Locale.US, "%02d:%02d:%02d", claimHours, claimMinutes, claimSeconds)
+    val claimProgress = if (isClaimReady || nextClaimAtMs == 0L) 1f else {
+        ((cooldownMs - remainingClaimMs).toFloat() / cooldownMs.toFloat()).coerceIn(0f, 1f)
+    }
+
     val currentBalance = state.profile?.balance ?: 0.0
     val rank = remember(state.referrals.size) { computeReferralRank(state.referrals.size) }
     val pendingDepositCount = remember(state.deposits) {
@@ -125,6 +162,15 @@ fun HomeScreen(
     }
     val activeApprovedVips = remember(state.vipPurchases) {
         state.vipPurchases.filter { it.status.equals("approved", ignoreCase = true) }
+    }
+    val ownedVipLevels = remember(activeApprovedVips) {
+        activeApprovedVips.map { it.vipLevel }.toSet()
+    }
+    val pendingVipLevels = remember(state.vipPurchases) {
+        state.vipPurchases
+            .filter { it.status.equals("pending", ignoreCase = true) }
+            .map { it.vipLevel }
+            .toSet()
     }
     val activeDailyTotal = remember(activeApprovedVips) {
         activeApprovedVips.sumOf { purchase ->
@@ -137,8 +183,17 @@ fun HomeScreen(
         ?: state.session?.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
         ?: "Member"
 
-    val vipChunks = remember(isWideScreen) {
-        SupabaseConfig.VIP_PLANS.chunked(if (isWideScreen) 3 else 2)
+    val filteredVipPlans = remember(selectedVipFilter, currentBalance) {
+        when (selectedVipFilter) {
+            "starter" -> SupabaseConfig.VIP_PLANS.filter { it.level in 1..3 }
+            "pro" -> SupabaseConfig.VIP_PLANS.filter { it.level in 4..7 }
+            "elite" -> SupabaseConfig.VIP_PLANS.filter { it.level in 8..10 }
+            "affordable" -> SupabaseConfig.VIP_PLANS.filter { currentBalance + 0.001 >= it.price }
+            else -> SupabaseConfig.VIP_PLANS
+        }
+    }
+    val vipChunks = remember(filteredVipPlans, isWideScreen) {
+        filteredVipPlans.chunked(if (isWideScreen) 3 else 2)
     }
 
     LazyColumn(
@@ -180,11 +235,45 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "YOUR MEMBER SPACE",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                                color = RubyGlow
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "YOUR MEMBER SPACE",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                    color = RubyGlow
+                                )
+                                if (activeApprovedVips.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(ChampagneGold.copy(alpha = 0.22f))
+                                            .border(1.dp, ChampagneGold.copy(alpha = 0.6f), RoundedCornerShape(99.dp))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.WorkspacePremium,
+                                                contentDescription = null,
+                                                tint = ChampagneGold,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Text(
+                                                text = profile?.displayVipLevel ?: "VIP",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = ChampagneGold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "Welcome, $greetingName",
@@ -482,10 +571,11 @@ fun HomeScreen(
             }
         }
 
-        // Daily Profit Claim Card
+        // Daily Profit Claim Card with live 24-hour countdown
         item {
-            RubyCard(borderColor = HairlineGold.copy(alpha = 0.7f)) {
+            RubyCard(borderColor = if (isClaimReady) EmeraldSuccess.copy(alpha = 0.6f) else HairlineGold.copy(alpha = 0.7f)) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -510,18 +600,75 @@ fun HomeScreen(
                             color = TextPrimary
                         )
                         Text(
-                            text = "Claim once every 24 hours per active VIP plan",
+                            text = if (isClaimReady) {
+                                "Your daily claim is ready now"
+                            } else {
+                                "Next claim unlocks in $claimCountdownLabel"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = if (isClaimReady) EmeraldSuccess else TextSecondary
                         )
                     }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(
+                                if (isClaimReady) EmeraldSuccess.copy(alpha = 0.18f)
+                                else ChampagneGold.copy(alpha = 0.16f)
+                            )
+                            .border(
+                                1.dp,
+                                if (isClaimReady) EmeraldSuccess.copy(alpha = 0.5f)
+                                else HairlineGold,
+                                RoundedCornerShape(99.dp)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isClaimReady) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = if (isClaimReady) EmeraldSuccess else ChampagneGold,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (isClaimReady) "READY" else claimCountdownLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                color = if (isClaimReady) EmeraldSuccess else ChampagneGold,
+                                modifier = Modifier.testTag("daily_claim_timer_text")
+                            )
+                        }
+                    }
+                }
+                if (!isClaimReady) {
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(
+                        progress = { claimProgress },
+                        color = ChampagneGold,
+                        trackColor = SurfaceCard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                    )
                 }
                 Spacer(Modifier.height(14.dp))
                 RubyGoldButton(
-                    text = "Claim Daily Profit",
+                    text = if (isClaimReady) "Claim Daily Profit" else "Wait $claimCountdownLabel",
+                    enabled = isClaimReady,
                     loading = state.isClaimingDaily,
-                    icon = Icons.Rounded.TrendingUp,
-                    onClick = onClaimDaily,
+                    icon = if (isClaimReady) Icons.Rounded.TrendingUp else Icons.Rounded.Schedule,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onClaimDaily()
+                    },
                     modifier = Modifier.testTag("daily_claim_button")
                 )
                 if (!state.dailyClaimMessage.isNullOrBlank()) {
@@ -576,10 +723,10 @@ fun HomeScreen(
             }
         }
 
-        // VIP Plans Header + Calculator button + 10% Referral Bonus Notice
+        // VIP Plans Header + Lounge strip + Filter Chips + Referral Notice
         item {
             SectionHeader(
-                title = "VIP Plans (1–10)",
+                title = "VIP Lounge (1–10)",
                 trailing = {
                     TextButton(
                         onClick = { showCalculator = true },
@@ -596,12 +743,74 @@ fun HomeScreen(
                     }
                 }
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
+            VipLoungeStrip(
+                activeVipCount = activeApprovedVips.size,
+                dailyYield = activeDailyTotal,
+                maxBonusLabel = "Rs 459.99"
+            )
+            Spacer(Modifier.height(10.dp))
+            val chipOptions = listOf(
+                "all" to "All (10)",
+                "starter" to "Starter (1–3)",
+                "pro" to "Pro (4–7)",
+                "elite" to "Elite (8–10)",
+                "affordable" to "Affordable"
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                chipOptions.forEach { (key, label) ->
+                    val selected = selectedVipFilter == key
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedVipFilter = key
+                        },
+                        label = { Text(label, fontSize = 12.sp) },
+                        modifier = Modifier.testTag("vip_filter_$key"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ChampagneGold.copy(alpha = 0.2f),
+                            selectedLabelColor = ChampagneGold,
+                            containerColor = SurfaceCard,
+                            labelColor = TextSecondary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = HairlineBorder,
+                            selectedBorderColor = HairlineGold
+                        )
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             NoticeBanner(
                 text = "Referral Program — 10% Bonus: Invite a member and earn 10% of their approved VIP purchase price for any plan from VIP 1 to VIP 10.",
                 icon = Icons.Rounded.Star,
                 accentColor = ChampagneGold
             )
+        }
+
+        if (filteredVipPlans.isEmpty()) {
+            item {
+                RubyCard {
+                    Text(
+                        text = "No plans match your current balance yet. Deposit Rs 204 or more to unlock VIP 1 (+Rs 1.99 bonus).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    RubyGoldButton(
+                        text = "Deposit Rs 204",
+                        onClick = { onDepositAmount(204L) }
+                    )
+                }
+            }
         }
 
         // VIP Plan Cards Grid
@@ -614,8 +823,13 @@ fun HomeScreen(
                     VipPlanCard(
                         plan = plan,
                         hasEnoughBalance = currentBalance + 0.001 >= plan.price,
+                        isOwned = plan.level in ownedVipLevels,
+                        isPending = plan.level in pendingVipLevels,
                         isSubmitting = state.isSubmittingVipLevel == plan.level,
-                        onRequest = { pendingVipPlan = plan },
+                        onRequest = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            pendingVipPlan = plan
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -925,31 +1139,103 @@ private fun StatTile(
 private fun VipPlanCard(
     plan: VipPlan,
     hasEnoughBalance: Boolean,
+    isOwned: Boolean,
+    isPending: Boolean,
     isSubmitting: Boolean,
     onRequest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tier = remember(plan.level) { vipTierStyle(plan.level) }
+    val borderColor = when {
+        isOwned -> EmeraldSuccess.copy(alpha = 0.75f)
+        tier.ribbonLabel != null -> tier.accentColor.copy(alpha = 0.7f)
+        hasEnoughBalance -> HairlineGold
+        else -> HairlineRuby
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(RubyDeep.copy(alpha = 0.85f), SurfaceCardElevated)
+                    listOf(tier.cardGradientStart, SurfaceCardElevated)
                 )
             )
-            .border(1.dp, if (hasEnoughBalance) HairlineGold else HairlineRuby, RoundedCornerShape(18.dp))
+            .border(1.2.dp, borderColor, RoundedCornerShape(18.dp))
             .padding(14.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(
-                text = "LEVEL ${plan.level}",
-                style = MaterialTheme.typography.labelSmall,
-                color = RubyGlow
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "LEVEL ${plan.level}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = tier.accentColor
+                )
+                when {
+                    isOwned -> Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(EmeraldSuccess.copy(alpha = 0.18f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Active plan",
+                                tint = EmeraldSuccess,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Text(
+                                text = "ACTIVE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                color = EmeraldSuccess
+                            )
+                        }
+                    }
+                    isPending -> Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(ChampagneGold.copy(alpha = 0.18f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "PENDING",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                            color = ChampagneGold
+                        )
+                    }
+                    tier.ribbonLabel != null -> Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(tier.accentColor.copy(alpha = 0.18f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = tier.ribbonLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                            color = tier.accentColor
+                        )
+                    }
+                }
+            }
             Text(
                 text = plan.name,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                 color = TextPrimary
+            )
+            Text(
+                text = tier.prestigeTitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = tier.accentColor.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = formatPkrCompact(plan.price),
@@ -991,7 +1277,7 @@ private fun VipPlanCard(
             Spacer(Modifier.height(6.dp))
             if (hasEnoughBalance) {
                 RubyGoldButton(
-                    text = "Buy Plan",
+                    text = if (isOwned) "Buy Again" else "Buy Plan",
                     loading = isSubmitting,
                     onClick = onRequest,
                     modifier = Modifier.testTag("vip_request_button_${plan.level}")

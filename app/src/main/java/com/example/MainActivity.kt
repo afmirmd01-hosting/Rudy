@@ -209,7 +209,7 @@ private fun AuthenticatedShell(
 ) {
     val session = state.session ?: return
 
-    // Handle back navigation on secondary tabs back to Home (or Admin -> Profile)
+    // Handle back navigation on secondary tabs back to Home
     BackHandler(enabled = state.currentDestination != AppDestination.HOME) {
         viewModel.navigateBack()
     }
@@ -314,18 +314,27 @@ private fun AuthenticatedShell(
                                 onShowToast = onShowToast
                             )
 
-                            AppDestination.PROFILE -> ProfileScreen(
-                                email = session.email,
-                                userId = session.userId,
-                                profile = state.profile,
-                                isAdminAllowed = state.isAdminEmailAllowed,
-                                isSaving = state.isSavingProfile,
-                                onSaveProfile = viewModel::saveProfile,
-                                onOpenAdmin = { viewModel.navigateTo(AppDestination.ADMIN) },
-                                onLogout = viewModel::logout,
-                                onBack = { viewModel.navigateTo(AppDestination.HOME) },
-                                onShowToast = onShowToast
-                            )
+                            AppDestination.PROFILE -> {
+                                val approvedVips = state.vipPurchases.filter { it.status.equals("approved", ignoreCase = true) }
+                                val dailyYield = approvedVips.sumOf { purchase ->
+                                    com.example.data.SupabaseConfig.VIP_PLANS.find { it.level == purchase.vipLevel }?.dailyProfit ?: 0.0
+                                }
+                                ProfileScreen(
+                                    email = session.email,
+                                    userId = session.userId,
+                                    profile = state.profile,
+                                    activeVipCount = approvedVips.size,
+                                    activeDailyYield = dailyYield,
+                                    referralCount = state.referrals.size,
+                                    isAdminAllowed = state.isAdminEmailAllowed,
+                                    isSaving = state.isSavingProfile,
+                                    onSaveProfile = viewModel::saveProfile,
+                                    onOpenAdmin = { viewModel.navigateTo(AppDestination.ADMIN) },
+                                    onLogout = viewModel::logout,
+                                    onBack = { viewModel.navigateTo(AppDestination.HOME) },
+                                    onShowToast = onShowToast
+                                )
+                            }
 
                             AppDestination.ADMIN -> if (state.isAdminEmailAllowed) {
                                 AdminScreen(
@@ -334,7 +343,8 @@ private fun AuthenticatedShell(
                                     onReview = viewModel::reviewAdminRequest,
                                     onViewProof = viewModel::openProofPreview,
                                     onDismissPreview = viewModel::dismissProofPreview,
-                                    onBack = { viewModel.navigateTo(AppDestination.PROFILE) }
+                                    onBack = { viewModel.navigateTo(AppDestination.PROFILE) },
+                                    onShowToast = onShowToast
                                 )
                             } else {
                                 ProfileScreen(

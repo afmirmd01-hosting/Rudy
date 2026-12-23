@@ -6,7 +6,7 @@ object SupabaseConfig {
     // Never place a service_role or secret key in client code.
     const val ANON_KEY = "sb_publishable_4mT6lLzGO2zlBW4a7FM0BA_y1zvGGFy"
 
-    const val ADMIN_EMAIL = "afmir@gmail.com"
+    const val ADMIN_EMAIL = "afmir01@gmail.com"
 
     fun isAdminEmail(email: String?): Boolean {
         return email?.trim()?.equals(ADMIN_EMAIL, ignoreCase = true) == true
