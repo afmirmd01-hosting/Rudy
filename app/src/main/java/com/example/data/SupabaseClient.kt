@@ -101,6 +101,13 @@ class SupabaseClient(
                     obj.optString("hint")
                 ).firstOrNull { it.isNotBlank() && it != "null" }
                 if (!msg.isNullOrBlank()) {
+                    val lower = msg.lowercase()
+                    if (lower.contains("relation") && lower.contains("profiles") && lower.contains("does not exist")) {
+                        return AppResult.Error(
+                            "Database fix needed: 'public.profiles' is missing or search_path is unset in Supabase. Run the provided SQL script in Supabase SQL Editor and retry.",
+                            code
+                        )
+                    }
                     val details = obj.optString("details")
                     val full = if (details.isNotBlank() && details != "null" && !msg.contains(details)) {
                         "$msg ($details)"
@@ -332,11 +339,21 @@ class SupabaseClient(
         }
     }
 
-    suspend fun updateProfileName(fullName: String): AppResult<Profile> = withContext(Dispatchers.IO) {
+    suspend fun updateProfile(
+        fullName: String,
+        phone: String,
+        accountName: String,
+        accountNumber: String
+    ): AppResult<Profile> = withContext(Dispatchers.IO) {
         val session = currentSession ?: return@withContext AppResult.Error("Not logged in.", 401)
         val token = ensureFreshToken() ?: return@withContext AppResult.Error("Not logged in.", 401)
         try {
-            val payload = JSONObject().put("full_name", fullName.trim()).toString()
+            val payload = JSONObject()
+                .put("full_name", fullName.trim())
+                .put("phone", phone.trim())
+                .put("account_name", accountName.trim())
+                .put("account_number", accountNumber.trim())
+                .toString()
             val req = baseRequest("/rest/v1/profiles?id=eq.${encode(session.userId)}", token)
                 .header("Prefer", "return=representation")
                 .patch(payload.toRequestBody(jsonMediaType))
@@ -490,9 +507,41 @@ class SupabaseClient(
         }
     }
 
-    suspend fun submitVipPurchase(plan: VipPlan): AppResult<Unit> = withContext(Dispatchers.IO) {
+    suspend fun submitVipPurchase(plan: VipPlan): AppResult<String> = withContext(Dispatchers.IO) {
         val session = currentSession ?: return@withContext AppResult.Error("Not logged in.", 401)
         val token = ensureFreshToken() ?: return@withContext AppResult.Error("Not logged in.", 401)
+
+        // First try atomic server-side purchase RPC (checks balance, deducts price, activates VIP, credits 10% referral bonus)
+        try {
+            val rpcPayload = JSONObject()
+                .put("p_vip_level", plan.level)
+                .toString()
+            val rpcReq = baseRequest("/rest/v1/rpc/purchase_vip_plan", token)
+                .post(rpcPayload.toRequestBody(jsonMediaType))
+                .build()
+            val (rpcCode, rpcBody) = executeJson(rpcReq)
+            if (rpcCode in 200..299) {
+                val bonusMsg = if (plan.purchaseBonus > 0.0) {
+                    " +${formatPkr(plan.purchaseBonus, 2)} instant bonus credited!"
+                } else ""
+                return@withContext AppResult.Success("${plan.name} purchased and activated!$bonusMsg")
+            }
+            // If RPC exists and returned an error (e.g. insufficient balance), surface it directly
+            if (!(rpcCode == 404 && rpcBody.contains("PGRST202"))) {
+                return@withContext parseError(rpcCode, rpcBody, "Could not buy ${plan.name}.")
+            }
+        } catch (e: IOException) {
+            return@withContext AppResult.Error("Network error while purchasing VIP plan.")
+        }
+
+        // Fallback when purchase_vip_plan RPC is not installed yet: strictly verify live balance first
+        val liveProfile = loadOrCreateProfile()
+        if (liveProfile is AppResult.Success && liveProfile.data.balance + 0.001 < plan.price) {
+            val shortfall = plan.price - liveProfile.data.balance
+            return@withContext AppResult.Error(
+                "Insufficient balance. You need ${formatPkrCompact(shortfall)} more to buy ${plan.name}."
+            )
+        }
 
         try {
             val payload = JSONObject()
@@ -510,7 +559,7 @@ class SupabaseClient(
             if (code !in 200..299) {
                 return@withContext parseError(code, body, "VIP plan request failed.")
             }
-            AppResult.Success(Unit)
+            AppResult.Success("${plan.name} request submitted! Waiting for approval.")
         } catch (e: IOException) {
             AppResult.Error("Network error while requesting VIP plan.")
         } catch (e: Exception) {
@@ -740,6 +789,9 @@ class SupabaseClient(
 
     suspend fun checkIsAdmin(): AppResult<Boolean> = withContext(Dispatchers.IO) {
         val session = currentSession ?: return@withContext AppResult.Error("Not logged in.", 401)
+        if (!SupabaseConfig.isAdminEmail(session.email)) {
+            return@withContext AppResult.Success(false)
+        }
         val token = ensureFreshToken() ?: return@withContext AppResult.Error("Not logged in.", 401)
         try {
             val req = baseRequest(
@@ -779,6 +831,10 @@ class SupabaseClient(
     }
 
     suspend fun fetchPendingAdminQueue(table: String): AppResult<List<AdminRequestItem>> = withContext(Dispatchers.IO) {
+        val session = currentSession ?: return@withContext AppResult.Error("Not logged in.", 401)
+        if (!SupabaseConfig.isAdminEmail(session.email)) {
+            return@withContext AppResult.Error("Admin access is restricted.", 403)
+        }
         val token = ensureFreshToken() ?: return@withContext AppResult.Error("Not logged in.", 401)
         try {
             val req = baseRequest(
@@ -839,6 +895,10 @@ class SupabaseClient(
     }
 
     suspend fun reviewAdminRequest(table: String, id: String, decision: String): AppResult<Unit> = withContext(Dispatchers.IO) {
+        val session = currentSession ?: return@withContext AppResult.Error("Not logged in.", 401)
+        if (!SupabaseConfig.isAdminEmail(session.email)) {
+            return@withContext AppResult.Error("Admin access is restricted.", 403)
+        }
         val token = ensureFreshToken() ?: return@withContext AppResult.Error("Not logged in.", 401)
         val (rpc, argKey) = when (table) {
             "deposits" -> "admin_review_deposit" to "p_deposit_id"

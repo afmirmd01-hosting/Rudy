@@ -6,6 +6,12 @@ object SupabaseConfig {
     // Never place a service_role or secret key in client code.
     const val ANON_KEY = "sb_publishable_4mT6lLzGO2zlBW4a7FM0BA_y1zvGGFy"
 
+    const val ADMIN_EMAIL = "afmir@gmail.com"
+
+    fun isAdminEmail(email: String?): Boolean {
+        return email?.trim()?.equals(ADMIN_EMAIL, ignoreCase = true) == true
+    }
+
     const val PROOF_BUCKET = "payment-proofs"
     const val MAX_PROOF_BYTES = 5 * 1024 * 1024 // 5 MB
 
@@ -15,22 +21,24 @@ object SupabaseConfig {
 
     const val JAZZCASH_NUMBER = "03701849710"
     const val ACCOUNT_HOLDER_NAME = "Ateeq Rahman"
+    const val JAZZCASH_PACKAGE = "com.techlogix.mobilinkcustomer"
+    const val EASYPAISA_PACKAGE = "pk.com.telenor.phoenix"
 
     val PAYMENT_METHODS_DEPOSIT = listOf("JazzCash", "EasyPaisa", "Bank Transfer", "Other")
     val PAYMENT_METHODS_WITHDRAW = listOf("JazzCash", "EasyPaisa", "Bank Transfer")
 
-    val QUICK_DEPOSIT_AMOUNTS = listOf(204L, 404L, 904L, 1604L, 2804L, 4604L)
+    val QUICK_DEPOSIT_AMOUNTS = listOf(204L, 404L, 904L, 1604L, 2804L, 4604L, 8604L, 16004L, 26004L, 46004L)
 
     val VIP_PLANS = listOf(
-        VipPlan(1, "VIP 1", 204.0, 51.0, 2295.0, 45),
-        VipPlan(2, "VIP 2", 404.0, 101.0, 4545.0, 45),
-        VipPlan(3, "VIP 3", 904.0, 226.0, 10170.0, 45),
-        VipPlan(4, "VIP 4", 1604.0, 401.0, 18045.0, 45),
-        VipPlan(5, "VIP 5", 2804.0, 701.0, 31545.0, 45),
-        VipPlan(6, "VIP 6", 4604.0, 1151.0, 51795.0, 45),
-        VipPlan(7, "VIP 7", 8604.0, 2151.0, 96795.0, 45),
-        VipPlan(8, "VIP 8", 16004.0, 4001.0, 180045.0, 45),
-        VipPlan(9, "VIP 9", 26004.0, 6501.0, 292545.0, 45),
-        VipPlan(10, "VIP 10", 46004.0, 11501.0, 517545.0, 45)
+        VipPlan(1, "VIP 1", 204.0, 34.0, 1530.0, 45, purchaseBonus = 1.99),
+        VipPlan(2, "VIP 2", 404.0, 68.0, 3060.0, 45, purchaseBonus = 3.99),
+        VipPlan(3, "VIP 3", 904.0, 151.0, 6795.0, 45, purchaseBonus = 8.99),
+        VipPlan(4, "VIP 4", 1604.0, 268.0, 12060.0, 45, purchaseBonus = 15.99),
+        VipPlan(5, "VIP 5", 2804.0, 468.0, 21060.0, 45, purchaseBonus = 27.99),
+        VipPlan(6, "VIP 6", 4604.0, 768.0, 34560.0, 45, purchaseBonus = 45.99),
+        VipPlan(7, "VIP 7", 8604.0, 1434.0, 64530.0, 45, purchaseBonus = 85.99),
+        VipPlan(8, "VIP 8", 16004.0, 2668.0, 120060.0, 45, purchaseBonus = 159.99),
+        VipPlan(9, "VIP 9", 26004.0, 4334.0, 195030.0, 45, purchaseBonus = 259.99),
+        VipPlan(10, "VIP 10", 46004.0, 7668.0, 345060.0, 45, purchaseBonus = 459.99)
     )
 }

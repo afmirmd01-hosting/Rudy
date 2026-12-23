@@ -11,10 +11,13 @@ import com.example.data.Profile
 import com.example.data.ReferralMember
 import com.example.data.SessionStore
 import com.example.data.SupabaseClient
+import com.example.data.SupabaseConfig
 import com.example.data.UserSession
 import com.example.data.VipPlan
 import com.example.data.VipPurchaseRecord
 import com.example.data.WithdrawalRecord
+import com.example.data.formatPkrCompact
+import com.example.data.makeRefCode
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -71,6 +74,7 @@ data class RubyUiState(
     val isClaimingDaily: Boolean = false,
     val dailyClaimMessage: String? = null,
     val dailyClaimIsError: Boolean = false,
+    val prefilledDepositAmount: String? = null,
     val isSubmittingDeposit: Boolean = false,
     val depositError: String? = null,
     val depositSuccessMessage: String? = null,
@@ -79,7 +83,10 @@ data class RubyUiState(
     val withdrawalSuccessMessage: String? = null,
     val isSubmittingVipLevel: Int? = null,
     val adminState: AdminQueueState = AdminQueueState()
-)
+) {
+    val isAdminEmailAllowed: Boolean
+        get() = SupabaseConfig.isAdminEmail(session?.email)
+}
 
 class RubyRestViewModel(application: Application) : AndroidViewModel(application) {
     private val sessionStore = SessionStore(application.applicationContext)
@@ -111,11 +118,27 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(authMode = mode, authError = null) }
     }
 
-    fun clearAuthError() {
-        _uiState.update { it.copy(authError = null) }
+    fun clearPrefilledDepositAmount() {
+        _uiState.update { it.copy(prefilledDepositAmount = null) }
+    }
+
+    fun openDepositWithAmount(amount: Long) {
+        val cleanAmount = if (amount > 0L) amount.toString() else ""
+        _uiState.update {
+            it.copy(
+                currentDestination = AppDestination.DEPOSIT,
+                prefilledDepositAmount = cleanAmount.ifBlank { null },
+                depositError = null,
+                depositSuccessMessage = null
+            )
+        }
     }
 
     fun navigateTo(destination: AppDestination) {
+        if (destination == AppDestination.ADMIN && !_uiState.value.isAdminEmailAllowed) {
+            emitToast("Admin panel is only available for authorized admin account.")
+            return
+        }
         _uiState.update { it.copy(currentDestination = destination) }
         when (destination) {
             AppDestination.HISTORY -> refreshHistory()
@@ -261,18 +284,23 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun saveProfileName(name: String) {
-        val trimmed = name.trim()
+    fun saveProfile(
+        fullName: String,
+        phone: String,
+        accountName: String,
+        accountNumber: String
+    ) {
+        val trimmed = fullName.trim()
         if (trimmed.isBlank()) {
             emitToast("Full name cannot be empty.")
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isSavingProfile = true) }
-            when (val res = client.updateProfileName(trimmed)) {
+            when (val res = client.updateProfile(trimmed, phone, accountName, accountNumber)) {
                 is AppResult.Success -> {
                     _uiState.update { it.copy(isSavingProfile = false, profile = res.data) }
-                    emitToast("Profile saved.")
+                    emitToast("Profile & payout details saved.")
                 }
                 is AppResult.Error -> {
                     _uiState.update { it.copy(isSavingProfile = false) }
@@ -320,8 +348,7 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshReferrals() {
         val session = _uiState.value.session ?: return
-        val code = _uiState.value.profile?.effectiveRefCode
-            ?: com.example.data.makeRefCode(session.userId)
+        val code = _uiState.value.profile?.effectiveRefCode ?: makeRefCode(session.userId)
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingReferrals = true, referralsError = null) }
             when (val res = client.fetchReferrals(code)) {
@@ -414,7 +441,7 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
                         it.copy(
                             isSubmittingDeposit = false,
                             depositError = null,
-                            depositSuccessMessage = "Deposit request submitted! Your payment is pending verification."
+                            depositSuccessMessage = "Deposit of ${formatPkrCompact(amount)} submitted! Balance will update once approved."
                         )
                     }
                     emitToast("Deposit submitted. Waiting for approval.")
@@ -491,23 +518,43 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
 
     fun requestVipPlan(plan: VipPlan) {
         if (_uiState.value.isSubmittingVipLevel != null) return
+        val currentBalance = _uiState.value.profile?.balance ?: 0.0
+        if (currentBalance + 0.001 < plan.price) {
+            val shortfall = kotlin.math.ceil(plan.price - currentBalance).toLong().coerceAtLeast(1L)
+            emitToast("Insufficient balance. Deposit Rs $shortfall more to buy ${plan.name}.")
+            openDepositWithAmount(shortfall)
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmittingVipLevel = plan.level) }
             when (val res = client.submitVipPurchase(plan)) {
                 is AppResult.Success -> {
                     _uiState.update { it.copy(isSubmittingVipLevel = null) }
-                    emitToast("${plan.name} request submitted! Waiting for approval.")
+                    emitToast(res.data)
+                    refreshProfileInternal()
                     refreshHistoryInternal()
                 }
                 is AppResult.Error -> {
                     _uiState.update { it.copy(isSubmittingVipLevel = null) }
-                    emitToast("VIP request failed: ${res.message}")
+                    emitToast(res.message)
                 }
             }
         }
     }
 
     fun loadAdminPanel() {
+        if (!_uiState.value.isAdminEmailAllowed) {
+            _uiState.update {
+                it.copy(
+                    adminState = AdminQueueState(
+                        isCheckingAccess = false,
+                        hasAccess = false,
+                        isLoading = false
+                    )
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -564,6 +611,10 @@ class RubyRestViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun reviewAdminRequest(item: AdminRequestItem, decision: String) {
+        if (!_uiState.value.isAdminEmailAllowed) {
+            emitToast("Admin access is restricted.")
+            return
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(adminState = it.adminState.copy(isProcessingId = item.id))

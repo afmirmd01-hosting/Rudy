@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,12 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -30,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,11 +46,13 @@ import androidx.compose.ui.unit.sp
 import com.example.data.Profile
 import com.example.data.ReferralMember
 import com.example.data.SupabaseConfig
+import com.example.data.computeReferralRank
 import com.example.data.formatIsoDate
 import com.example.data.formatPkrCompact
 import com.example.data.makeRefCode
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.NoticeBanner
+import com.example.ui.components.ReferralRankCard
 import com.example.ui.components.RubyCard
 import com.example.ui.components.RubyGradientButton
 import com.example.ui.components.RubySecondaryButton
@@ -80,7 +85,9 @@ fun ReferralsScreen(
 
     val refCode = profile?.effectiveRefCode ?: makeRefCode(userId)
     val inviteUrl = "${SupabaseConfig.INVITE_BASE_URL}$refCode"
+    val inviteMessage = "Join Ruby Rest 2 using my referral code $refCode and earn instant bonuses on VIP plans: $inviteUrl"
     val earnings = profile?.effectiveReferralEarnings ?: 0.0
+    val rank = remember(referrals.size) { computeReferralRank(referrals.size) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -100,6 +107,11 @@ fun ReferralsScreen(
                     }
                 }
             )
+        }
+
+        // Member Rank Progress Card
+        item {
+            ReferralRankCard(rank = rank)
         }
 
         // Referral Code Card
@@ -126,33 +138,47 @@ fun ReferralsScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 NoticeBanner(
-                    text = "Referral Reward: 10% — Earn a 10% bonus whenever someone you invite makes an approved VIP purchase (VIP 1 through VIP 10). Registration alone does not earn a bonus.",
+                    text = "Referral Reward: 10% — Earn a 10% bonus whenever someone you invite buys an approved VIP plan (VIP 1 through VIP 10).",
                     icon = Icons.Rounded.CardGiftcard,
                     accentColor = ChampagneGold
                 )
                 Spacer(Modifier.height(12.dp))
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(SurfaceField)
                         .border(1.dp, HairlineBorder, RoundedCornerShape(12.dp))
-                        .padding(12.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Invitation Link",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = inviteUrl,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 12.sp
-                        ),
-                        color = TextPrimary
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Invitation Link",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
+                        Text(
+                            text = inviteUrl,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp
+                            ),
+                            color = TextPrimary
+                        )
+                    }
+                    IconButton(onClick = {
+                        clipboard.setText(AnnotatedString(inviteUrl))
+                        onShowToast("Invitation link copied!")
+                    }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = "Copy invitation link",
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -173,10 +199,7 @@ fun ReferralsScreen(
                         onClick = {
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "Join Ruby Rest 2 using my referral code $refCode: $inviteUrl"
-                                )
+                                putExtra(Intent.EXTRA_TEXT, inviteMessage)
                             }
                             context.startActivity(Intent.createChooser(sendIntent, "Share Invitation"))
                         },
@@ -185,6 +208,16 @@ fun ReferralsScreen(
                             .testTag("share_invite_button")
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                RubySecondaryButton(
+                    text = "Share on WhatsApp",
+                    icon = Icons.Rounded.Chat,
+                    onClick = {
+                        val waUri = Uri.parse("https://wa.me/?text=${Uri.encode(inviteMessage)}")
+                        context.startActivity(Intent(Intent.ACTION_VIEW, waUri))
+                    },
+                    modifier = Modifier.testTag("whatsapp_invite_share_button")
+                )
             }
         }
 

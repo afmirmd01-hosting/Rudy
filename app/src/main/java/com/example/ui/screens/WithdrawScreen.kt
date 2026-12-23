@@ -65,6 +65,8 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun WithdrawScreen(
     currentBalance: Double,
+    savedAccountName: String,
+    savedAccountNumber: String,
     isSubmitting: Boolean,
     errorMessage: String?,
     successMessage: String?,
@@ -73,8 +75,13 @@ fun WithdrawScreen(
 ) {
     var amountText by remember { mutableStateOf("") }
     var selectedMethod by remember { mutableStateOf(SupabaseConfig.PAYMENT_METHODS_WITHDRAW.first()) }
-    var accountName by remember { mutableStateOf("") }
-    var accountNumber by remember { mutableStateOf("") }
+    var accountName by remember { mutableStateOf(savedAccountName) }
+    var accountNumber by remember { mutableStateOf(savedAccountNumber) }
+
+    androidx.compose.runtime.LaunchedEffect(savedAccountName, savedAccountNumber) {
+        if (accountName.isBlank() && savedAccountName.isNotBlank()) accountName = savedAccountName
+        if (accountNumber.isBlank() && savedAccountNumber.isNotBlank()) accountNumber = savedAccountNumber
+    }
 
     Column(
         modifier = modifier

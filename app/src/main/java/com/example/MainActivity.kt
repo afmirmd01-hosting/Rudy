@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -265,11 +267,14 @@ private fun AuthenticatedShell(
                                 onNavigate = viewModel::navigateTo,
                                 onClaimDaily = viewModel::claimDailyProfit,
                                 onRequestVip = viewModel::requestVipPlan,
+                                onDepositAmount = viewModel::openDepositWithAmount,
                                 onRefresh = viewModel::refreshDashboard,
                                 isWideScreen = isWide
                             )
 
                             AppDestination.DEPOSIT -> DepositScreen(
+                                prefilledAmount = state.prefilledDepositAmount,
+                                onConsumePrefilledAmount = viewModel::clearPrefilledDepositAmount,
                                 isSubmitting = state.isSubmittingDeposit,
                                 errorMessage = state.depositError,
                                 successMessage = state.depositSuccessMessage,
@@ -279,6 +284,8 @@ private fun AuthenticatedShell(
 
                             AppDestination.WITHDRAW -> WithdrawScreen(
                                 currentBalance = state.profile?.balance ?: 0.0,
+                                savedAccountName = state.profile?.accountName.orEmpty(),
+                                savedAccountNumber = state.profile?.accountNumber.orEmpty(),
                                 isSubmitting = state.isSubmittingWithdrawal,
                                 errorMessage = state.withdrawalError,
                                 successMessage = state.withdrawalSuccessMessage,
@@ -303,34 +310,55 @@ private fun AuthenticatedShell(
                                 depositsError = state.depositsHistoryError,
                                 withdrawalsError = state.withdrawalsHistoryError,
                                 vipError = state.vipHistoryError,
-                                onRefresh = viewModel::refreshHistory
+                                onRefresh = viewModel::refreshHistory,
+                                onShowToast = onShowToast
                             )
 
                             AppDestination.PROFILE -> ProfileScreen(
                                 email = session.email,
                                 userId = session.userId,
                                 profile = state.profile,
+                                isAdminAllowed = state.isAdminEmailAllowed,
                                 isSaving = state.isSavingProfile,
-                                onSaveName = viewModel::saveProfileName,
+                                onSaveProfile = viewModel::saveProfile,
                                 onOpenAdmin = { viewModel.navigateTo(AppDestination.ADMIN) },
                                 onLogout = viewModel::logout,
                                 onBack = { viewModel.navigateTo(AppDestination.HOME) },
                                 onShowToast = onShowToast
                             )
 
-                            AppDestination.ADMIN -> AdminScreen(
-                                adminState = state.adminState,
-                                onRefresh = viewModel::loadAdminPanel,
-                                onReview = viewModel::reviewAdminRequest,
-                                onViewProof = viewModel::openProofPreview,
-                                onDismissPreview = viewModel::dismissProofPreview,
-                                onBack = { viewModel.navigateTo(AppDestination.PROFILE) }
-                            )
+                            AppDestination.ADMIN -> if (state.isAdminEmailAllowed) {
+                                AdminScreen(
+                                    adminState = state.adminState,
+                                    onRefresh = viewModel::loadAdminPanel,
+                                    onReview = viewModel::reviewAdminRequest,
+                                    onViewProof = viewModel::openProofPreview,
+                                    onDismissPreview = viewModel::dismissProofPreview,
+                                    onBack = { viewModel.navigateTo(AppDestination.PROFILE) }
+                                )
+                            } else {
+                                ProfileScreen(
+                                    email = session.email,
+                                    userId = session.userId,
+                                    profile = state.profile,
+                                    isAdminAllowed = false,
+                                    isSaving = state.isSavingProfile,
+                                    onSaveProfile = viewModel::saveProfile,
+                                    onOpenAdmin = {},
+                                    onLogout = viewModel::logout,
+                                    onBack = { viewModel.navigateTo(AppDestination.HOME) },
+                                    onShowToast = onShowToast
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+
+        val pendingCount = state.deposits.count { it.status.equals("pending", ignoreCase = true) } +
+            state.withdrawals.count { it.status.equals("pending", ignoreCase = true) } +
+            state.vipPurchases.count { it.status.equals("pending", ignoreCase = true) }
 
         if (isWide) {
             Row(modifier = Modifier.fillMaxSize()) {
@@ -347,14 +375,25 @@ private fun AuthenticatedShell(
                     ) {
                         primaryTabs.forEach { tab ->
                             val selected = state.currentDestination == tab.destination
+                            val badgeCount = if (tab.destination == AppDestination.HISTORY) pendingCount else 0
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { viewModel.navigateTo(tab.destination) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (badgeCount > 0) {
+                                                Badge(containerColor = RubyPink) {
+                                                    Text(badgeCount.toString())
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    }
                                 },
                                 label = { Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 colors = NavigationRailItemDefaults.colors(
@@ -381,14 +420,25 @@ private fun AuthenticatedShell(
                 ) {
                     primaryTabs.forEach { tab ->
                         val selected = state.currentDestination == tab.destination
+                        val badgeCount = if (tab.destination == AppDestination.HISTORY) pendingCount else 0
                         NavigationBarItem(
                             selected = selected,
                             onClick = { viewModel.navigateTo(tab.destination) },
                             icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label
-                                )
+                                BadgedBox(
+                                    badge = {
+                                        if (badgeCount > 0) {
+                                            Badge(containerColor = RubyPink) {
+                                                Text(badgeCount.toString())
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                }
                             },
                             label = {
                                 Text(

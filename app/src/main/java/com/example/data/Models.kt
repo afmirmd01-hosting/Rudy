@@ -16,8 +16,26 @@ data class VipPlan(
     val price: Double,
     val dailyProfit: Double,
     val totalReturn: Double,
-    val durationDays: Int
+    val durationDays: Int,
+    val purchaseBonus: Double = 0.0
 )
+
+data class ReferralRankInfo(
+    val name: String,
+    val currentInvites: Int,
+    val nextMilestone: Int?,
+    val progressFraction: Float
+)
+
+fun computeReferralRank(inviteCount: Int): ReferralRankInfo {
+    return when {
+        inviteCount >= 50 -> ReferralRankInfo("Ruby Master", inviteCount, null, 1f)
+        inviteCount >= 25 -> ReferralRankInfo("Platinum", inviteCount, 50, (inviteCount - 25) / 25f)
+        inviteCount >= 10 -> ReferralRankInfo("Gold", inviteCount, 25, (inviteCount - 10) / 15f)
+        inviteCount >= 3 -> ReferralRankInfo("Silver", inviteCount, 10, (inviteCount - 3) / 7f)
+        else -> ReferralRankInfo("Bronze", inviteCount, 3, inviteCount / 3f)
+    }
+}
 
 data class UserSession(
     val accessToken: String,
@@ -148,19 +166,23 @@ fun formatVipLevel(raw: String?): String {
 
 fun formatIsoDate(raw: String?, dateOnly: Boolean = false): String {
     if (raw.isNullOrBlank()) return ""
+    val normalized = raw.trim()
+        .replace(Regex("(\\.\\d{3})\\d+"), "$1")
+        .replace(Regex("\\+00(:00)?$"), "Z")
     val patterns = listOf(
-        "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
         "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
         "yyyy-MM-dd'T'HH:mm:ssXXX",
         "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-        "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss.SSS",
+        "yyyy-MM-dd'T'HH:mm:ss"
     )
     for (pattern in patterns) {
         try {
             val parser = SimpleDateFormat(pattern, Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
-            val parsed = parser.parse(raw) ?: continue
+            val parsed = parser.parse(normalized) ?: continue
             val outPattern = if (dateOnly) "dd MMM yyyy" else "dd MMM yyyy, hh:mm a"
             val formatter = SimpleDateFormat(outPattern, Locale.US)
             return formatter.format(parsed)

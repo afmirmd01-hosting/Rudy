@@ -15,30 +15,41 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,10 +72,13 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.SupabaseConfig
 import com.example.data.VipPlan
+import com.example.data.computeReferralRank
 import com.example.data.formatPkr
 import com.example.data.formatPkrCompact
+import com.example.ui.components.BonusBadgePill
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.NoticeBanner
+import com.example.ui.components.RewardsTiersDialog
 import com.example.ui.components.RubyCard
 import com.example.ui.components.RubyGoldButton
 import com.example.ui.components.RubyGradientButton
@@ -93,12 +107,30 @@ fun HomeScreen(
     onNavigate: (AppDestination) -> Unit,
     onClaimDaily: () -> Unit,
     onRequestVip: (VipPlan) -> Unit,
+    onDepositAmount: (Long) -> Unit,
     onRefresh: () -> Unit,
     isWideScreen: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var pendingVipPlan by remember { mutableStateOf<VipPlan?>(null) }
+    var hideBalance by remember { mutableStateOf(false) }
+    var showCalculator by remember { mutableStateOf(false) }
+    var showRewardsDialog by remember { mutableStateOf(false) }
+    var showBonusAnnouncement by remember { mutableStateOf(true) }
+    val currentBalance = state.profile?.balance ?: 0.0
+    val rank = remember(state.referrals.size) { computeReferralRank(state.referrals.size) }
+    val pendingDepositCount = remember(state.deposits) {
+        state.deposits.count { it.status.equals("pending", ignoreCase = true) }
+    }
+    val activeApprovedVips = remember(state.vipPurchases) {
+        state.vipPurchases.filter { it.status.equals("approved", ignoreCase = true) }
+    }
+    val activeDailyTotal = remember(activeApprovedVips) {
+        activeApprovedVips.sumOf { purchase ->
+            SupabaseConfig.VIP_PLANS.find { it.level == purchase.vipLevel }?.dailyProfit ?: 0.0
+        }
+    }
 
     val profile = state.profile
     val greetingName = profile?.fullName?.takeIf { it.isNotBlank() }
@@ -175,21 +207,39 @@ fun HomeScreen(
                     }
 
                     Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "Current Balance",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    Text(
-                        text = formatPkr(profile?.balance ?: 0.0),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 31.sp
-                        ),
-                        color = TextPrimary,
-                        modifier = Modifier.testTag("home_balance_text")
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Current Balance",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = if (hideBalance) "Rs ••••••" else formatPkr(profile?.balance ?: 0.0),
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 31.sp
+                                ),
+                                color = TextPrimary,
+                                modifier = Modifier.testTag("home_balance_text")
+                            )
+                        }
+                        IconButton(
+                            onClick = { hideBalance = !hideBalance },
+                            modifier = Modifier.testTag("toggle_balance_visibility")
+                        ) {
+                            Icon(
+                                imageVector = if (hideBalance) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                contentDescription = if (hideBalance) "Show balance" else "Hide balance",
+                                tint = TextSecondary
+                            )
+                        }
+                    }
 
                     Spacer(Modifier.height(16.dp))
                     Row(
@@ -217,9 +267,144 @@ fun HomeScreen(
             }
         }
 
+        // Quick Actions Bar
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QuickActionPill(
+                    label = "Deposit",
+                    icon = Icons.Rounded.Add,
+                    accent = RubyPink,
+                    onClick = { onNavigate(AppDestination.DEPOSIT) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_deposit")
+                )
+                QuickActionPill(
+                    label = "Withdraw",
+                    icon = Icons.Rounded.ArrowUpward,
+                    accent = ChampagneGold,
+                    onClick = { onNavigate(AppDestination.WITHDRAW) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_withdraw")
+                )
+                QuickActionPill(
+                    label = "Rewards",
+                    icon = Icons.Rounded.EmojiEvents,
+                    accent = EmeraldSuccess,
+                    onClick = { showRewardsDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_rewards")
+                )
+                QuickActionPill(
+                    label = "Calc",
+                    icon = Icons.Rounded.Calculate,
+                    accent = RubyGlow,
+                    onClick = { showCalculator = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_calculator")
+                )
+            }
+        }
+
+        // Dismissible Instant Purchase Bonus Announcement
+        if (showBonusAnnouncement) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCardElevated,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.5f)),
+                    onClick = { showRewardsDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bonus_announcement_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EmeraldSuccess.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CardGiftcard,
+                                contentDescription = null,
+                                tint = EmeraldSuccess,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Instant Cashback Bonus!",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = EmeraldSuccess
+                            )
+                            Text(
+                                text = "Buy VIP 1 (Rs 204) → +Rs 1.99 bonus · Higher plans earn up to +Rs 459.99. Tap to view all tiers.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        IconButton(
+                            onClick = { showBonusAnnouncement = false },
+                            modifier = Modifier.testTag("dismiss_bonus_banner")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss bonus announcement",
+                                tint = TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (!state.profileError.isNullOrBlank()) {
             item {
                 NoticeBanner(text = state.profileError, isError = true)
+            }
+        }
+
+        if (pendingDepositCount > 0) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCardElevated,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, HairlineGold.copy(alpha = 0.7f)),
+                    onClick = { onNavigate(AppDestination.HISTORY) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PendingActions,
+                            contentDescription = null,
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "You have $pendingDepositCount pending deposit${if (pendingDepositCount > 1) "s" else ""} under review. Tap to view History.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -350,9 +535,67 @@ fun HomeScreen(
             }
         }
 
-        // VIP Plans Header + 10% Referral Bonus Notice
+        // Active VIP Plans summary (only shown when user has real approved VIP plans)
+        if (activeApprovedVips.isNotEmpty()) {
+            item {
+                RubyCard(borderColor = EmeraldSuccess.copy(alpha = 0.5f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "My Active VIP Plans (${activeApprovedVips.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = activeApprovedVips.joinToString(" · ") { it.planName },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ChampagneGold
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "Daily Rate",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                            Text(
+                                text = formatPkrCompact(activeDailyTotal),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = EmeraldSuccess
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // VIP Plans Header + Calculator button + 10% Referral Bonus Notice
         item {
-            SectionHeader(title = "VIP Plans (1–10)")
+            SectionHeader(
+                title = "VIP Plans (1–10)",
+                trailing = {
+                    TextButton(
+                        onClick = { showCalculator = true },
+                        modifier = Modifier.testTag("open_profit_calculator_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Calculate,
+                            contentDescription = null,
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Calculator", color = ChampagneGold)
+                    }
+                }
+            )
             Spacer(Modifier.height(4.dp))
             NoticeBanner(
                 text = "Referral Program — 10% Bonus: Invite a member and earn 10% of their approved VIP purchase price for any plan from VIP 1 to VIP 10.",
@@ -370,6 +613,7 @@ fun HomeScreen(
                 rowPlans.forEach { plan ->
                     VipPlanCard(
                         plan = plan,
+                        hasEnoughBalance = currentBalance + 0.001 >= plan.price,
                         isSubmitting = state.isSubmittingVipLevel == plan.level,
                         onRequest = { pendingVipPlan = plan },
                         modifier = Modifier.weight(1f)
@@ -460,15 +704,168 @@ fun HomeScreen(
     }
 
     pendingVipPlan?.let { plan ->
-        ConfirmActionDialog(
-            title = "Request ${plan.name}?",
-            message = "Submit a purchase request for ${plan.name} at ${formatPkrCompact(plan.price)}? Daily profit: ${formatPkrCompact(plan.dailyProfit)} for ${plan.durationDays} days.",
-            confirmLabel = "Submit Request",
-            onConfirm = {
-                pendingVipPlan = null
-                onRequestVip(plan)
+        val canAfford = currentBalance + 0.001 >= plan.price
+        if (canAfford) {
+            val remaining = (currentBalance - plan.price).coerceAtLeast(0.0)
+            val afterWithBonus = remaining + plan.purchaseBonus
+            ConfirmActionDialog(
+                title = "Buy ${plan.name}?",
+                message = "Price: ${formatPkrCompact(plan.price)}\nInstant bonus: +${formatPkr(plan.purchaseBonus, 2)}\nCurrent balance: ${formatPkr(currentBalance)}\nBalance after purchase & bonus: ${formatPkr(afterWithBonus)}\n\nDaily profit: ${formatPkrCompact(plan.dailyProfit)} for ${plan.durationDays} days.",
+                confirmLabel = "Buy Now (+${formatPkr(plan.purchaseBonus, 2)})",
+                onConfirm = {
+                    pendingVipPlan = null
+                    onRequestVip(plan)
+                },
+                onDismiss = { pendingVipPlan = null }
+            )
+        } else {
+            val shortfall = kotlin.math.ceil(plan.price - currentBalance).toLong().coerceAtLeast(1L)
+            ConfirmActionDialog(
+                title = "Insufficient Balance",
+                message = "To buy ${plan.name} (${formatPkrCompact(plan.price)}) and unlock your +${formatPkr(plan.purchaseBonus, 2)} instant bonus, your balance must cover the plan price.\n\nCurrent balance: ${formatPkr(currentBalance)}\nAmount needed: ${formatPkrCompact(shortfall.toDouble())}\n\nDeposit Rs $shortfall now and come back to buy ${plan.name} once approved.",
+                confirmLabel = "Deposit Rs $shortfall",
+                onConfirm = {
+                    pendingVipPlan = null
+                    onDepositAmount(shortfall)
+                },
+                onDismiss = { pendingVipPlan = null }
+            )
+        }
+    }
+
+    if (showCalculator) {
+        ProfitCalculatorDialog(
+            currentBalance = currentBalance,
+            onDismiss = { showCalculator = false },
+            onSelectPlan = { plan ->
+                showCalculator = false
+                pendingVipPlan = plan
+            }
+        )
+    }
+
+    if (showRewardsDialog) {
+        RewardsTiersDialog(
+            currentBalance = currentBalance,
+            referralCount = state.referrals.size,
+            rank = rank,
+            onSelectPlan = { plan ->
+                showRewardsDialog = false
+                pendingVipPlan = plan
             },
-            onDismiss = { pendingVipPlan = null }
+            onDismiss = { showRewardsDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ProfitCalculatorDialog(
+    currentBalance: Double,
+    onDismiss: () -> Unit,
+    onSelectPlan: (VipPlan) -> Unit
+) {
+    var selectedPlan by remember { mutableStateOf(SupabaseConfig.VIP_PLANS.first()) }
+    val weekly = selectedPlan.dailyProfit * 7
+    val monthly = selectedPlan.dailyProfit * 30
+    val refBonus = selectedPlan.price * 0.10
+    val canAfford = currentBalance + 0.001 >= selectedPlan.price
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = SurfaceCardElevated,
+            border = androidx.compose.foundation.BorderStroke(1.dp, HairlineGold)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "VIP Profit Calculator",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = TextPrimary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SupabaseConfig.VIP_PLANS.forEach { plan ->
+                        val selected = selectedPlan.level == plan.level
+                        FilterChip(
+                            selected = selected,
+                            onClick = { selectedPlan = plan },
+                            label = { Text(plan.name, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ChampagneGold.copy(alpha = 0.22f),
+                                selectedLabelColor = ChampagneGold,
+                                containerColor = SurfaceCard,
+                                labelColor = TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = HairlineBorder,
+                                selectedBorderColor = ChampagneGold
+                            )
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCard,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, HairlineBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CalcRow("Plan Price", formatPkrCompact(selectedPlan.price), ChampagneGold)
+                        CalcRow("Instant Purchase Bonus", "+${formatPkr(selectedPlan.purchaseBonus, 2)}", EmeraldSuccess)
+                        CalcRow("Daily Profit", formatPkrCompact(selectedPlan.dailyProfit), EmeraldSuccess)
+                        CalcRow("7-Day Estimate", formatPkrCompact(weekly), TextPrimary)
+                        CalcRow("30-Day Estimate", formatPkrCompact(monthly), TextPrimary)
+                        CalcRow("45-Day Total Return", formatPkrCompact(selectedPlan.totalReturn), EmeraldSuccess)
+                        CalcRow("10% Referral Bonus", formatPkrCompact(refBonus), RubyGlow)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RubySecondaryButton(
+                        text = "Close",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                    RubyGoldButton(
+                        text = if (canAfford) "Buy ${selectedPlan.name}" else "Deposit",
+                        onClick = { onSelectPlan(selectedPlan) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalcRow(label: String, value: String, valueColor: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold
+            ),
+            color = valueColor
         )
     }
 }
@@ -527,6 +924,7 @@ private fun StatTile(
 @Composable
 private fun VipPlanCard(
     plan: VipPlan,
+    hasEnoughBalance: Boolean,
     isSubmitting: Boolean,
     onRequest: () -> Unit,
     modifier: Modifier = Modifier
@@ -539,7 +937,7 @@ private fun VipPlanCard(
                     listOf(RubyDeep.copy(alpha = 0.85f), SurfaceCardElevated)
                 )
             )
-            .border(1.dp, HairlineRuby, RoundedCornerShape(18.dp))
+            .border(1.dp, if (hasEnoughBalance) HairlineGold else HairlineRuby, RoundedCornerShape(18.dp))
             .padding(14.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -562,6 +960,7 @@ private fun VipPlanCard(
                 ),
                 color = ChampagneGold
             )
+            BonusBadgePill(bonusAmount = plan.purchaseBonus)
             Spacer(Modifier.height(2.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -590,11 +989,67 @@ private fun VipPlanCard(
                 color = TextSecondary
             )
             Spacer(Modifier.height(6.dp))
-            RubyGoldButton(
-                text = "Request",
-                loading = isSubmitting,
-                onClick = onRequest,
-                modifier = Modifier.testTag("vip_request_button_${plan.level}")
+            if (hasEnoughBalance) {
+                RubyGoldButton(
+                    text = "Buy Plan",
+                    loading = isSubmitting,
+                    onClick = onRequest,
+                    modifier = Modifier.testTag("vip_request_button_${plan.level}")
+                )
+            } else {
+                RubySecondaryButton(
+                    text = "Deposit",
+                    loading = isSubmitting,
+                    onClick = onRequest,
+                    modifier = Modifier.testTag("vip_request_button_${plan.level}")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionPill(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = SurfaceCard,
+        border = androidx.compose.foundation.BorderStroke(1.dp, HairlineBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
