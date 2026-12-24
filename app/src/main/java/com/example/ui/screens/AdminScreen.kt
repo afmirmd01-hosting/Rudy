@@ -168,13 +168,13 @@ fun AdminScreen(
                 modifier = Modifier.testTag("admin_tab_deposits")
             )
             AdminFilterTab(
-                label = "Withdrawals (${adminState.withdrawals.size})",
+                label = "Withdraw (${adminState.withdrawals.size})",
                 selected = selectedTab == AdminTab.WITHDRAWALS,
                 onClick = { selectedTab = AdminTab.WITHDRAWALS },
                 modifier = Modifier.testTag("admin_tab_withdrawals")
             )
             AdminFilterTab(
-                label = "VIP Plans (${adminState.vipPurchases.size})",
+                label = "VIP (${adminState.vipPurchases.size})",
                 selected = selectedTab == AdminTab.VIP,
                 onClick = { selectedTab = AdminTab.VIP },
                 modifier = Modifier.testTag("admin_tab_vip")

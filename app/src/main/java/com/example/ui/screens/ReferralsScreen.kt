@@ -163,8 +163,11 @@ fun ReferralsScreen(
                             text = inviteUrl,
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontFamily = JetBrainsMonoFamily,
-                                fontSize = 11.sp
+                                fontSize = 10.5.sp,
+                                lineHeight = 15.sp,
+                                letterSpacing = (-0.2).sp
                             ),
+                            maxLines = 2,
                             color = TextPrimary
                         )
                     }

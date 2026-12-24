@@ -17,7 +17,7 @@ object SupabaseConfig {
 
     const val SUPPORT_WHATSAPP_URL = "https://wa.me/923131833440"
     const val WHATSAPP_CHANNEL_URL = "https://whatsapp.com/channel/0029Vb8xz1sFSAszRH69iu1R"
-    const val INVITE_BASE_URL = "https://rubyrest2.app/?ref="
+    const val INVITE_BASE_URL = "https://atuodrop-star.github.io/?ref="
 
     const val JAZZCASH_NUMBER = "03701849710"
     const val ACCOUNT_HOLDER_NAME = "Ateeq Rahman"
